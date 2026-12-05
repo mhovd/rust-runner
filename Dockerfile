@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 
-FROM myoung34/github-runner:latest
+FROM myoung34/github-runner:latest AS image
 
 # Install Rust system-wide with a minimal profile and keep the image lean.
 # The base image tag is intentionally `latest`: the publish workflow rebuilds
-# this image automatically whenever the upstream base digest changes.
+# this image every night, so it tracks both upstream and Rust stable.
 # Rust lives in /opt so it is available to every user (including `runner`).
 
 USER root
@@ -51,3 +51,21 @@ LABEL org.opencontainers.image.title="rust-runner" \
 
 # Drop back to the default non-root user provided by the base image.
 USER runner
+
+# Verify the toolchain works for the `runner` user. Build it explicitly with
+# `docker build --target smoke-test .`; the default build skips this stage.
+FROM image AS smoke-test
+RUN set -eux; \
+    rustc --version; \
+    cargo --version; \
+    cargo clippy --version; \
+    rustfmt --version; \
+    cd "$(mktemp -d)"; \
+    cargo new --quiet smoke; \
+    cd smoke; \
+    cargo fmt --check; \
+    cargo clippy --quiet -- -D warnings; \
+    cargo run --quiet
+
+# Final published image (the default build target).
+FROM image
